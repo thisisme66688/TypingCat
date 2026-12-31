@@ -1,0 +1,49 @@
+@echo off
+setlocal
+cd /d "%~dp0"
+title Typing Cat
+rem PySide6 has no build for free-threaded Python (3.13t), 32-bit Python or versions below 3.10.
+set "CHECK=import sys,sysconfig; sys.exit(bool(sysconfig.get_config_var('Py_GIL_DISABLED')) or sys.maxsize<2**32 or sys.version_info<(3,10))"
+set "FOUND="
+set "PYW="
+call :scan ready
+if not defined PYW call :scan install
+if defined PYW goto run
+if defined FOUND goto failed
+goto nopython
+
+:run
+start "" %PYW% typing_cat.py
+exit /b 0
+
+:nopython
+echo No usable Python found. Install the normal 64-bit version from
+echo https://www.python.org/downloads/ and tick "Add python.exe to PATH",
+echo then run this file again. The "free-threaded" version (3.13t) does not work.
+pause
+exit /b 1
+
+:failed
+echo Install failed. Please screenshot this window.
+pause
+exit /b 1
+
+rem The cat runs on PySide6 or PyQt6. Only download (about 83 MB) if no Python has either one.
+rem Try every Python on this computer: first the py launcher's list, then PATH.
+:scan
+for /f "tokens=1 delims=[ " %%V in ('py -0 2^>nul') do call :try %1 "py %%V" "pyw %%V"
+call :try %1 "python" "pythonw"
+exit /b
+
+rem :try ready|install "console command" "windowed command"  -  sets PYW if it works
+:try
+if defined PYW exit /b
+%~2 -c "%CHECK%" >nul 2>&1 || exit /b
+set "FOUND=1"
+if "%1"=="install" (
+    echo First run: installing PySide6 ^(about 83 MB^) with "%~2", please wait...
+    %~2 -m pip install PySide6-Essentials
+)
+%~2 -c "import PySide6.QtWidgets" >nul 2>&1 || %~2 -c "import PyQt6.QtWidgets" >nul 2>&1 || exit /b
+set "PYW=%~3"
+exit /b
