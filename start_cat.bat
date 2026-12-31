@@ -2,6 +2,7 @@
 setlocal
 cd /d "%~dp0"
 title Typing Cat
+if not exist typing_cat.py goto nofile
 rem PySide6 has no build for free-threaded Python (3.13t), 32-bit Python or versions below 3.10.
 set "CHECK=import sys,sysconfig; sys.exit(bool(sysconfig.get_config_var('Py_GIL_DISABLED')) or sys.maxsize<2**32 or sys.version_info<(3,10))"
 set "FOUND="
@@ -20,6 +21,13 @@ exit /b 0
 echo No usable Python found. Install the normal 64-bit version from
 echo https://www.python.org/downloads/ and tick "Add python.exe to PATH",
 echo then run this file again. The "free-threaded" version (3.13t) does not work.
+pause
+exit /b 1
+
+:nofile
+echo typing_cat.py is not next to this file.
+echo Please extract the whole TypingCat.zip first ^(right-click it, Extract All^),
+echo then run start_cat.bat from the extracted folder.
 pause
 exit /b 1
 

@@ -53,6 +53,7 @@ SLEEP_AFTER = 45            # 幾秒沒打字會睡著
 # 中文模式的鍵面（注音大千式排列，跟一般台灣鍵盤一樣）
 ZHUYIN = dict(zip("1234567890-QWERTYUIOPASDFGHJKL;ZXCVBNM,./",
                   "ㄅㄉˇˋㄓˊ˙ㄚㄞㄢㄦㄆㄊㄍㄐㄔㄗㄧㄛㄟㄣㄇㄋㄎㄑㄕㄘㄨㄜㄠㄤㄈㄌㄏㄒㄖㄙㄩㄝㄡㄥ"))
+IME_ENGLISH, IME_CHINESE, IME_ZHUYIN = 0, 1, 2     # 中文但不是注音（例如拼音）是 1
 LABEL_MODES = {"自動（跟著輸入法）": 0, "固定注音": 1, "固定英文": 2}
 # -----------------------------------
 
@@ -133,8 +134,8 @@ class CatWidget(QWidget):
         super().__init__()
         self.settings = QSettings("TypingCat", "TypingCat")
         self.read_keys = read_keys
-        self.read_ime = read_ime    # 回傳 True 中文 / False 英文 / None 讀不到
-        self.ime_chinese = False
+        self.read_ime = read_ime    # 回傳下面三種模式之一，讀不到就回傳 None
+        self.ime_mode = IME_ENGLISH
         self.ime_check_at = 0.0
         self.label_mode = self.settings.value("labels", 0, type=int)
         self.keys, self.by_code = build_keys()
@@ -146,7 +147,7 @@ class CatWidget(QWidget):
         self.combo_at = -9.0
         self.next_repeat = 0.0
         now = time.monotonic()
-        self.now = self.last_tick = self.last_hit = now
+        self.now = self.last_tick = self.last_hit = self.last_active = now
         self.blink_at = now + 3
         self.look = QPointF(0, 0)
         self.sweat = 0.0
@@ -158,9 +159,11 @@ class CatWidget(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.locked = self.settings.value("locked", False, type=bool)
         self.apply_flags()
+        self.placed = False             # 位置還沒決定前，縮放不用管位置
         self.set_scale(self.settings.value("scale", SIZES["中"], type=float))
         self.setWindowOpacity(self.settings.value("opacity", 1.0, type=float))
         self.restore_position()
+        self.placed = True
 
         self.timer = QTimer(self)
         self.timer.setTimerType(Qt.TimerType.PreciseTimer)
@@ -176,12 +179,17 @@ class CatWidget(QWidget):
 
     def set_scale(self, s):
         corner = self.geometry().bottomRight()
-        had = self.isVisible()
         self.scale = s
         self.setFixedSize(round(W * s), round(H * s))
-        if had:                     # 以右下角為準縮放
+        if self.placed:             # 以右下角為準縮放，超出螢幕就推回來
             g = self.geometry()
             g.moveBottomRight(corner)
+            screen = QApplication.screenAt(corner) or QApplication.screenAt(g.center())
+            a = (screen or QApplication.primaryScreen()).availableGeometry()
+            g.moveRight(min(g.right(), a.right()))
+            g.moveBottom(min(g.bottom(), a.bottom()))
+            g.moveLeft(max(g.left(), a.left()))
+            g.moveTop(max(g.top(), a.top()))
             self.move(g.topLeft())
             self.save_position()
         self.settings.setValue("scale", s)
@@ -191,7 +199,8 @@ class CatWidget(QWidget):
         p = self.settings.value("pos")
         if p is not None:
             self.move(p)
-            if any(s.availableGeometry().intersects(self.geometry()) for s in QApplication.screens()):
+            # 貓頭還在某個螢幕上才算看得到，否則（例如拔掉外接螢幕）回到右下角
+            if QApplication.screenAt(p + QPointF(CAT_X * self.scale, CAT_Y * self.scale).toPoint()):
                 return
         self.go_home()
 
@@ -221,7 +230,10 @@ class CatWidget(QWidget):
         self.update()
 
     def show_zhuyin(self):
-        return self.label_mode == 1 or (self.label_mode == 0 and self.ime_chinese)
+        return self.label_mode == 1 or (self.label_mode == 0 and self.ime_mode == IME_ZHUYIN)
+
+    def show_chinese(self):
+        return self.show_zhuyin() or (self.label_mode == 0 and self.ime_mode == IME_CHINESE)
 
     def showEvent(self, e):
         if self.read_keys:
@@ -289,9 +301,11 @@ class CatWidget(QWidget):
         if self.read_ime and self.label_mode == 0 and now >= self.ime_check_at:
             self.ime_check_at = now + 0.2           # 每 0.2 秒看一次中/英狀態
             state = self.read_ime()
-            if state is not None and state != self.ime_chinese:
-                self.ime_chinese = state
+            if state is not None and state != self.ime_mode:
+                self.ime_mode = state
                 busy = True
+        if any(k.down for k in self.keys):
+            self.last_active = now          # 按住不放也算醒著
         for k in self.keys:
             if k.deletes and k.down and now >= self.next_repeat:   # 按住不放
                 self.add_combo(now)
@@ -347,7 +361,7 @@ class CatWidget(QWidget):
     def board_pixmap(self):
         """鍵盤有 60 幾個鍵，每格動畫都重畫很耗 CPU，所以畫一次存起來重複用"""
         ratio = self.devicePixelRatioF()
-        state = (self.width(), self.height(), ratio, self.show_zhuyin(),
+        state = (self.width(), self.height(), ratio, self.show_zhuyin(), self.show_chinese(),
                  tuple(k.down for k in self.keys))
         if state != self.board_state:
             pm = QPixmap(math.ceil(self.width() * ratio), math.ceil(self.height() * ratio))
@@ -392,7 +406,7 @@ class CatWidget(QWidget):
                 continue
             label = k.label
             if not label:                           # 空白鍵顯示目前是中還是英
-                label = "中" if self.show_zhuyin() else "英"
+                label = "中" if self.show_chinese() else "英"
                 ink.setAlpha(110)
             f.setPixelSize(9 if len(label) > 1 else 11 if not k.label else 14)
             p.setFont(f)
@@ -477,7 +491,7 @@ class CatWidget(QWidget):
             inner.closeSubpath()
             p.drawPath(inner)
 
-        asleep = self.now - self.last_hit > SLEEP_AFTER
+        asleep = self.now - self.last_active > SLEEP_AFTER
         blink = self.blink_at < self.now < self.blink_at + 0.14
         for sx in (-1, 1):
             c = QPointF(sx * 10, 0)
@@ -575,7 +589,7 @@ def windows_reader():
 
 
 def windows_ime_reader():
-    """回傳一個函式：目前打字的視窗是不是在中文輸入模式。只問狀態，不讀輸入內容。"""
+    """回傳一個函式：目前打字的視窗是英文、中文還是注音模式。只問狀態，不讀輸入內容。"""
     import ctypes
     from ctypes import wintypes as w
 
@@ -613,15 +627,18 @@ def windows_ime_reader():
         if user.GetGUIThreadInfo(thread, ctypes.byref(info)) and info.hwndFocus:
             hwnd = info.hwndFocus
             thread = user.GetWindowThreadProcessId(hwnd, None)
-        if ((user.GetKeyboardLayout(thread) or 0) & 0x3FF) != 0x04:
-            return False                            # 不是中文鍵盤
+        lang = (user.GetKeyboardLayout(thread) or 0) & 0xFFFF
+        if lang & 0x3FF != 0x04:
+            return IME_ENGLISH                      # 不是中文鍵盤
         ime = imm.ImmGetDefaultIMEWnd(hwnd)
         if not ime:
             return None
         opened, mode = ask(ime, 0x0005), ask(ime, 0x0001)
         if opened is None or mode is None:
             return None
-        return bool(opened and mode & 1)            # 1 = 中文，0 = 按 Shift 切成英文
+        if not (opened and mode & 1):               # 1 = 中文，0 = 按 Shift 切成英文
+            return IME_ENGLISH
+        return IME_ZHUYIN if lang == 0x0404 else IME_CHINESE    # 只有台灣的鍵盤用注音
     return read
 
 
