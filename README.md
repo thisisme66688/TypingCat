@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/cover.png" width="640" alt="Typing Cat"></p>
+
 # Typing Cat 打字小黑貓
 
 一隻住在 Windows 桌面上的小黑貓，會跟著你打字，伸手去按螢幕上的鍵盤。
