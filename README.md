@@ -21,6 +21,8 @@
 2. 到 [Releases](../../releases/latest) 下載 `TypingCat.zip` 並解壓縮。
 3. 雙擊 `start_cat.bat`。
 
+第一次啟動後，資料夾裡會多一個有小貓圖示的「Typing Cat」捷徑，之後雙擊它就能啟動，也可以複製到桌面。如果搬動了資料夾，請刪掉舊捷徑，再執行一次 `start_cat.bat`，就會重新建立。
+
 小貓需要 PySide6 或 PyQt6 其中一個套件。電腦上已經有的話會直接使用；都沒有的話，第一次啟動會自動下載 PySide6（約 83 MB）。
 
 > 不支援 free-threaded 版的 Python（例如 `python3.13t`）。啟動檔會自動跳過它，改用電腦上其他可用的版本。

@@ -15,7 +15,13 @@ goto nopython
 
 :run
 start "" %PYW% typing_cat.py
+if exist cat.ico if not exist "Typing Cat.lnk" call :shortcut
 exit /b 0
+
+rem A .bat file cannot have its own icon, so make a shortcut that does. The cat runs fine without it.
+:shortcut
+powershell -NoProfile -Command "$d=[Environment]::CurrentDirectory; $f=[IO.Path]::Combine($d,'Typing Cat.lnk'); try { [IO.File]::WriteAllBytes($f,[byte[]]@()); $k=(New-Object -ComObject Shell.Application).NameSpace($d).ParseName('Typing Cat.lnk').GetLink; $k.Path=[IO.Path]::Combine($d,'start_cat.bat'); $k.WorkingDirectory=$d; $k.SetIconLocation([IO.Path]::Combine($d,'cat.ico'),0); $k.Save() } catch { [IO.File]::Delete($f) }" >nul 2>&1
+exit /b
 
 :nopython
 echo No usable Python found. Install the normal 64-bit version from
